@@ -1,5 +1,5 @@
 // js/pages/admin.js
-import { products, saveProducts, formatPrice } from '../data.js';
+import { products, saveProduct, deleteProduct, formatPrice } from '../data.js';
 import { showToast } from '../components.js';
 
 export const renderAdminLogin = () => {
@@ -7,7 +7,6 @@ export const renderAdminLogin = () => {
     page.className = 'page-view container flex items-center justify-center';
     page.style.minHeight = '70vh';
     
-    // Check if already logged in
     if (sessionStorage.getItem('nanotek_admin_auth')) {
         window.location.hash = '/admin';
         return page;
@@ -58,7 +57,6 @@ export const renderAdminDashboard = () => {
     page.className = 'page-view container';
     page.style.padding = '2rem 1.5rem';
     
-    // Protection
     if (!sessionStorage.getItem('nanotek_admin_auth')) {
         window.location.hash = '/admin/login';
         return page;
@@ -68,7 +66,7 @@ export const renderAdminDashboard = () => {
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; border-bottom: 1px solid var(--border-color); padding-bottom: 1rem;">
             <div>
                 <h1 class="text-neon-cyan" style="margin-bottom: 0;"><i class="ph-fill ph-shield-check" style="vertical-align: middle;"></i> Admin Portal</h1>
-                <p class="text-muted text-sm">Manage products and inventory</p>
+                <p class="text-muted text-sm">Manage products and inventory (MongoDB)</p>
             </div>
             <div style="display: flex; gap: 1rem;">
                 <button class="btn btn-primary" id="add-product-btn"><i class="ph ph-plus"></i> Add Product</button>
@@ -90,7 +88,6 @@ export const renderAdminDashboard = () => {
                     </tr>
                 </thead>
                 <tbody id="admin-product-list">
-                    <!-- Data injected here -->
                 </tbody>
             </table>
         </div>
@@ -199,13 +196,21 @@ export const renderAdminDashboard = () => {
 
         // Attach delete listeners
         tbody.querySelectorAll('.delete-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
+            btn.addEventListener('click', async (e) => {
                 if(confirm('Are you sure you want to delete this product?')) {
                     const id = e.currentTarget.dataset.id;
-                    const newProducts = products.filter(prod => prod.id !== id);
-                    saveProducts(newProducts);
-                    showToast('Product deleted', 'success');
-                    renderTable();
+                    const b = e.currentTarget;
+                    b.innerHTML = '<i class="ph ph-spinner ph-spin"></i>';
+                    b.disabled = true;
+                    try {
+                        await deleteProduct(id);
+                        showToast('Product deleted from MongoDB', 'success');
+                        renderTable();
+                    } catch (err) {
+                        showToast('Failed to delete product', 'error');
+                        b.innerHTML = '<i class="ph ph-trash"></i>';
+                        b.disabled = false;
+                    }
                 }
             });
         });
@@ -247,18 +252,21 @@ export const renderAdminDashboard = () => {
     page.querySelector('#add-product-btn').addEventListener('click', () => openModal());
     page.querySelector('#close-product-modal').addEventListener('click', closeModal);
 
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const id = form.querySelector('#p-id').value || `prod-${Date.now()}`;
         
         let parsedSpecs = {};
         try {
             parsedSpecs = JSON.parse(form.querySelector('#p-specs').value);
-        } catch (e) {
+        } catch (err) {
             showToast('Invalid JSON in Specs field', 'error');
             return;
         }
 
+        const idVal = form.querySelector('#p-id').value;
+        const isUpdate = !!idVal;
+        const id = idVal || `prod-${Date.now()}`;
+        
         const newProduct = {
             id: id,
             name: form.querySelector('#p-name').value,
@@ -269,28 +277,29 @@ export const renderAdminDashboard = () => {
             inStock: form.querySelector('#p-stock').checked,
             featured: form.querySelector('#p-featured').checked,
             isHotDeal: form.querySelector('#p-hotdeal').checked,
-            specs: parsedSpecs,
-            rating: 5.0, // Mock defaults for new items
-            reviews: 0
+            specs: parsedSpecs
         };
+        
+        if (newProduct.specs.Socket) newProduct.socket = newProduct.specs.Socket;
+        if (newProduct.specs.MemoryType) newProduct.ramType = newProduct.specs.MemoryType;
+        if (newProduct.specs.Type && newProduct.category === 'ram') newProduct.ramType = newProduct.specs.Type;
 
-        const existingIndex = products.findIndex(p => p.id === id);
-        let updatedProducts = [...products];
-        if (existingIndex > -1) {
-            // retain any extra properties specific to builders (e.g. socket, ramType) if they exist
-            updatedProducts[existingIndex] = { ...updatedProducts[existingIndex], ...newProduct };
-        } else {
-            // Custom helpers for builder
-            if(newProduct.specs.Socket) newProduct.socket = newProduct.specs.Socket;
-            if(newProduct.specs.MemoryType) newProduct.ramType = newProduct.specs.MemoryType;
-            if(newProduct.specs.Type && newProduct.category === 'ram') newProduct.ramType = newProduct.specs.Type;
-            updatedProducts.push(newProduct);
+        const btn = form.querySelector('#save-product-btn');
+        const origText = btn.textContent;
+        btn.innerHTML = '<i class="ph ph-spinner ph-spin"></i> Saving...';
+        btn.disabled = true;
+
+        try {
+            await saveProduct(newProduct, isUpdate);
+            showToast('Product saved to MongoDB!', 'success');
+            closeModal();
+            renderTable();
+        } catch (err) {
+            showToast(err.message || 'Failed to save product', 'error');
+        } finally {
+            btn.textContent = origText;
+            btn.disabled = false;
         }
-
-        saveProducts(updatedProducts);
-        showToast('Product saved successfully!', 'success');
-        closeModal();
-        renderTable();
     });
 
     page.querySelector('#logout-btn').addEventListener('click', () => {

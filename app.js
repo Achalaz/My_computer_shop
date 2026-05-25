@@ -4,7 +4,7 @@ import { renderProducts } from './pages/products.js';
 import { renderBuilder } from './pages/builder.js';
 import { initCartEvents } from './pages/cart.js';
 import { showToast } from './components.js';
-import { products } from './data.js';
+import { products, fetchProducts } from './data.js';
 import { renderAdminLogin, renderAdminDashboard } from './pages/admin.js';
 
 const appContainer = document.getElementById('app-container');
@@ -182,9 +182,12 @@ const initSearch = () => {
 };
 
 // App Initialization
-const init = () => {
+const init = async () => {
+    appContainer.innerHTML = '<div class="loader-container"><div class="loader"></div><div style="margin-left: 1rem;">Connecting to Database...</div></div>';
+    await fetchProducts();
     window.addEventListener('hashchange', router);
     window.addEventListener('load', router);
+    router(); // call router immediately after fetch
     updateCartBadge();
     initCartEvents();
     initSearch();
